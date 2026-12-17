@@ -262,9 +262,10 @@ func (e *TestEnv) PrepareTestKeysRaw() error {
 			name:       "test_rsa_2048_modify",
 			createPath: "keys/rsa/test_rsa_2048_modify",
 			data: map[string]interface{}{
-				"keyLabel":   "TEST_SECUROSYS_SECRETS_ENGINE_RSA_2048_MODIFY",
-				"keySize":    1024,
-				"attributes": `{"decrypt": true,"sign": true,"unwrap": true,"derive": false,"sensitive": true,"extractable": false,"modifiable": true,"copyable": false,"destroyable": true}`,
+				"keyLabel":     "TEST_SECUROSYS_SECRETS_ENGINE_RSA_2048_MODIFY",
+				"simplePolicy": "{}",
+				"keySize":      1024,
+				"attributes":   `{"decrypt": true,"sign": true,"unwrap": true,"derive": false,"sensitive": true,"extractable": false,"modifiable": true,"copyable": false,"destroyable": true}`,
 			},
 		},
 		{
@@ -340,7 +341,7 @@ func (e *TestEnv) PrepareTestKeysRaw() error {
 			return fmt.Errorf("prepare test key %s failed: %w", key.name, err)
 		}
 	}
-	return nil
+	return e.PrepareNoPolicyTestKeysRaw()
 }
 
 func (e *TestEnv) createTestKeyIfMissing(keyName, createPath string, data map[string]interface{}) error {
@@ -594,9 +595,11 @@ func (e *TestEnv) RemoveTestKeysRaw() error {
 		"test_chacha20",
 		"test_dsa_1024",
 		"test_ec_secp256k1",
+		"test_ec_secp256k1_no_policy",
 		"test_ed_ed25519",
 		"test_tdea",
 		"test_rsa_2048",
+		"test_rsa_2048_no_policy",
 		"test_rsa_2048_modify",
 		"test_rsa_2048_pass",
 		"test_rsa_2048_policy",
@@ -788,5 +791,42 @@ func TestKeyRead(t *testing.T, b logical.Backend, s logical.Storage, expected ma
 		}
 	}
 
+	return nil
+}
+
+// PrepareNoPolicyTestKeysRaw adds RSA and EC fixtures with an explicitly null policy.
+func (e *TestEnv) PrepareNoPolicyTestKeysRaw() error {
+	keys := []struct {
+		name       string
+		createPath string
+		data       map[string]interface{}
+	}{
+		{
+			name:       "test_rsa_2048_no_policy",
+			createPath: "keys/rsa/test_rsa_2048_no_policy",
+			data: map[string]interface{}{
+				"keyLabel":   "TEST_SECUROSYS_SECRETS_ENGINE_RSA_2048_NO_POLICY",
+				"keySize":    2048,
+				"policy":     "null",
+				"attributes": `{"decrypt": true,"sign": true,"unwrap": true,"derive": false,"sensitive": true,"extractable": false,"modifiable": true,"copyable": false,"destroyable": true}`,
+			},
+		},
+
+		{
+			name:       "test_ec_secp256k1_no_policy",
+			createPath: "keys/ec/test_ec_secp256k1_no_policy",
+			data: map[string]interface{}{
+				"keyLabel":   "TEST_SECUROSYS_SECRETS_ENGINE_EC_SECP256K1_NO_POLICY",
+				"curveOid":   "1.3.132.0.10",
+				"policy":     "null",
+				"attributes": `{"decrypt": true,"sign": true,"unwrap": true,"derive": false,"sensitive": true,"extractable": false,"modifiable": true,"copyable": false,"destroyable": true}`,
+			},
+		},
+	}
+	for _, key := range keys {
+		if err := e.createTestKeyIfMissing(key.name, key.createPath, key.data); err != nil {
+			return fmt.Errorf("prepare test key %s failed: %w", key.name, err)
+		}
+	}
 	return nil
 }

@@ -29,8 +29,6 @@ import (
 )
 
 func TestEnablePlugin(t *testing.T) {
-	cleanupIntegrationKeysForTest(t)
-
 	t.Run("A.1 Test Enable Plugin", func(t *testing.T) {
 		ctx := context.Background()
 

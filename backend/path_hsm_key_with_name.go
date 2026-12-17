@@ -168,33 +168,9 @@ func (b *SecurosysBackend) pathKeysUsingNameWrite(ctx context.Context, req *logi
 	} else if !ok {
 		return nil, fmt.Errorf("missing attributes in key")
 	}
-	var hasPolicy bool = false
-	var policy helpers.Policy
-	if simplePolicy, ok := d.GetOk("simplePolicy"); ok {
-		if keyEntry.Attributes["extractable"] {
-			return nil, fmt.Errorf("Error on generating key: attribute 'extractable' is set to true. You cannot use policy with this attribute")
-		}
-		policyObj, err := helpers.PreparePolicy(simplePolicy.(string), true)
-		if err != nil {
-			return nil, fmt.Errorf("Error on generating key policy from '%s' attribute: %s", "simplePolicy", err.Error())
-		}
-		policy = *policyObj
-		hasPolicy = true
-	}
-	if policy, ok := d.GetOk("policy"); ok {
-		if keyEntry.Attributes["extractable"] {
-			return nil, fmt.Errorf("Error on generating key: attribute 'extractable' is set to true. You cannot use policy with this attribute")
-		}
-		policyObj, err := helpers.PreparePolicy(policy.(string), false)
-		if err != nil {
-			return nil, fmt.Errorf("Error on generating key policy from '%s' attribute: %s", "simplePolicy", err.Error())
-		}
-		policy = *policyObj
-		hasPolicy = true
-	}
-	if hasPolicy == false {
-		policyObj, _ := helpers.PreparePolicy("{}", true)
-		policy = *policyObj
+	policy, err := keyCreationPolicy(d, keyEntry.Attributes["extractable"])
+	if err != nil {
+		return nil, err
 	}
 
 	switch keyTypeName.(string) {
@@ -249,7 +225,7 @@ func (b *SecurosysBackend) pathKeysUsingNameWrite(ctx context.Context, req *logi
 
 	client, err := b.GetClient(ctx, req.Storage)
 	if helpers.Contains(helpers.ASYMMETRIC_KEY_TYPES, keyEntry.Algorithm) {
-		_, err = client.CreateOrUpdateKey(keyEntry.BaseLabel+"_v1", passwordString, keyEntry.Attributes, keyEntry.Algorithm, keyEntry.KeySize, &policy, keyEntry.CurveOid, false)
+		_, err = client.CreateOrUpdateKey(keyEntry.BaseLabel+"_v1", passwordString, keyEntry.Attributes, keyEntry.Algorithm, keyEntry.KeySize, policy, keyEntry.CurveOid, false)
 	} else {
 		_, err = client.CreateOrUpdateKey(keyEntry.BaseLabel+"_v1", passwordString, keyEntry.Attributes, keyEntry.Algorithm, keyEntry.KeySize, nil, keyEntry.CurveOid, false)
 
@@ -273,6 +249,7 @@ func (b *SecurosysBackend) pathKeysUsingNameWrite(ctx context.Context, req *logi
 	keyVersion.PublicKey = key.PublicKey
 	keyVersion.Xml = key.Xml
 	keyVersion.Policy = key.Policy
+	keyVersion.PolicyAbsent = key.PolicyAbsent
 	keyVersion.XmlSignature = key.XmlSignature
 	keyVersion.AttestationKeyName = key.AttestationKeyName
 	keyVersion.KeyLabel = key.Label

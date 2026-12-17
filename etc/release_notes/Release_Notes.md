@@ -1,5 +1,15 @@
 EULA: https://www.securosys.com/eula
 
+# Securosys OpenBao Secrets Engine 1.4.3
+
+Issued: Dec, 17, 2026
+
+## Feature
+
+- Added support for keys without an SKA policy. Omitting `policy` and `simplePolicy`, or providing `null`, creates a key without a policy.
+- Key rotation preserves whether a key has no policy (`null`) or an existing policy. A policy cannot be added later to a key created without one.
+- Explicit `policy="{}"` and `simplePolicy="{}"` remain supported for creating a policy without approval conditions that can be modified later. Use `simplePolicy="{}"` to retain the previous default behavior.
+
 # Securosys OpenBao Secrets Engine 1.4.2
 
 Issued: Nov, 11, 2026

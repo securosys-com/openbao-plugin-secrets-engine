@@ -172,6 +172,7 @@ func (b *SecurosysBackend) pathKeysAESWrite(ctx context.Context, req *logical.Re
 	keyEntry.KeySize = key.KeySize
 	keyVersion := &helpers.KeyVersion{}
 	keyVersion.Policy = key.Policy
+	keyVersion.PolicyAbsent = key.PolicyAbsent
 	keyVersion.Xml = key.Xml
 	keyVersion.XmlSignature = key.XmlSignature
 	keyVersion.AttestationKeyName = key.AttestationKeyName

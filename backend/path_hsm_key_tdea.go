@@ -166,6 +166,7 @@ func (b *SecurosysBackend) pathKeysTDEAWrite(ctx context.Context, req *logical.R
 	keyVersion := &helpers.KeyVersion{}
 	keyVersion.PublicKey = key.PublicKey
 	keyVersion.Policy = key.Policy
+	keyVersion.PolicyAbsent = key.PolicyAbsent
 	keyVersion.Xml = key.Xml
 	keyVersion.XmlSignature = key.XmlSignature
 	keyVersion.AttestationKeyName = key.AttestationKeyName

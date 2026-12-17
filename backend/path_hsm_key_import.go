@@ -287,6 +287,7 @@ func (b *SecurosysBackend) pathKeysImportWrite(ctx context.Context, req *logical
 	keyVersion.AttestationKeyName = key.AttestationKeyName
 	keyVersion.PublicKey = key.PublicKey
 	keyVersion.Policy = key.Policy
+	keyVersion.PolicyAbsent = key.PolicyAbsent
 	keyVersion.KeyLabel = key.Label
 	keyVersion.Created.Date = keyEntry.Created.Date
 	keyVersion.Updated.Date = keyEntry.Created.Date

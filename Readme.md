@@ -410,6 +410,61 @@ The plugin allows to create, modify, and manage keys on the Securosys Primus HSM
     }'
     ```
 
+    When creating a key, omitting `policy` and `simplePolicy` (or providing `null`) sends no policy to the HSM. To retain the previous default policy, explicitly pass `simplePolicy="{}"`. Full `policy` and `simplePolicy` JSON objects remain supported.
+
+    Policy states are distinct: `null` means the key has no policy and one cannot be added later (`modify` is rejected). An explicit `policy="{}"` creates a policy object without conditions that can be modified. A full policy object is modified according to its approval rules. Rotation preserves the policy state.
+
+    RSA examples using Vault CLI:
+
+    ```shell
+    ATTRS='{"decrypt":true,"sign":true,"unwrap":true,"derive":false,"sensitive":true,"extractable":false,"modifiable":true,"copyable":false,"destroyable":true}'
+
+    # No policy: the plugin sends JSON "policy": null to the HSM.
+    # A policy cannot be added to this key later.
+    vault write securosys-hsm/keys/rsa/rsa-no-policy \
+      keyLabel=RSA_NO_POLICY keySize=2048 attributes="$ATTRS" \
+      policy=null
+
+    # Existing policy without approval conditions; modify is allowed.
+    vault write securosys-hsm/keys/rsa/rsa-empty-policy \
+      keyLabel=RSA_EMPTY_POLICY keySize=2048 attributes="$ATTRS" \
+      policy='{}'
+
+    # Full policy loaded from a JSON file containing the policy object.
+    vault write securosys-hsm/keys/rsa/rsa-policy \
+      keyLabel=RSA_POLICY keySize=2048 attributes="$ATTRS" \
+      policy=@policy.json
+    ```
+
+    In Vault CLI, `policy=null` and `policy='null'` are equivalent. The plugin converts this string to Go `nil`, which is serialized as JSON `null` for the HSM. `policy=nil` is not supported. Legacy `simplePolicy='{}'` remains supported for creating a policy without approval conditions.
+
+    `simplePolicy` remains supported as an alternative to the full `policy` object. It accepts a JSON map of approver names to public keys, for example `{"Jan Kowalski":"<RSA_PUBLIC_KEY>"}` (replace the placeholder with the approver's actual public key). The plugin expands this map into the full policy structure.
+
+    | Creation parameter | Result |
+    | --- | --- |
+    | `simplePolicy=@simple-policy.json` | Approval policy generated from the JSON map in the file. |
+    | `simplePolicy='{}'` | Existing policy without approval conditions; it can be modified later. |
+    | `simplePolicy=null` | No policy; a policy cannot be added later using `modify`. |
+    | Neither `simplePolicy` nor `policy` provided | No policy (`null`). |
+
+    RSA examples using the same `ATTRS` variable as above:
+
+    ```shell
+    vault write securosys-hsm/keys/rsa/rsa-simple-policy \
+      keyLabel=RSA_SIMPLE_POLICY keySize=2048 attributes="$ATTRS" \
+      simplePolicy=@simple-policy.json
+
+    vault write securosys-hsm/keys/rsa/rsa-simple-empty-policy \
+      keyLabel=RSA_SIMPLE_EMPTY_POLICY keySize=2048 attributes="$ATTRS" \
+      simplePolicy='{}'
+
+    vault write securosys-hsm/keys/rsa/rsa-simple-no-policy \
+      keyLabel=RSA_SIMPLE_NO_POLICY keySize=2048 attributes="$ATTRS" \
+      simplePolicy=null
+    ```
+
+    Keys created with a non-null `policy` or `simplePolicy` must have `extractable=false`. If both parameters are supplied with valid values, `policy` takes precedence over `simplePolicy`, including when `policy=null`. Prefer supplying only one parameter. `simplePolicy='null'` is equivalent to `simplePolicy=null`; `simplePolicy=nil` is not supported. Rotation preserves the resulting policy state. Both policy input formats remain supported by `modify` for keys that already have a policy; modifying a key created without a policy is rejected.
+
     Or here an example creating a key with attached simple approval policy:
  
     ```shell
@@ -962,21 +1017,15 @@ $ vault path-help {path}
 This plugin contains prepared tests written in Golang, which can be used to test changes or all features with the used Securosys Transaction Security Broker (TSB) instance.
 
 ### Preparing
-First adapt the test configuration file `additional_test_config.go`
-```go
-var configParams map[string]interface{} = map[string]interface{}{
-	"restapi":     "TSB_ADDRESS",
-	"auth":        "TOKEN",
-	"bearertoken": "BEARER_TOKEN",
-}
-```
-Provide all necessary information in the test configuration file to gain access to the REST/TSB instance of your HSM. See [Configuration](#configure-the-plugin) section.
+Copy `.env.example` to `.env` and configure `TSB_URL` and the required authentication variables, or export the corresponding `TSB_*` environment variables. Environment variables take precedence over `.env`. The test configuration loader searches the current directory and its parents for `.env`; do not commit this file. See [Configuration](#configure-the-plugin) for the available authentication methods.
 
 ### Running tests
-To run all tests execute the following command in a terminal
+To run all groups in `tests/` sequentially in separate processes, execute from the repository root:
 ```shell
-$ go test -timeout 30m -run ^(TestOperationsEncrypt|TestOperationsSign|TestOperationsWrap|TestConfig|TestAESKey|TestBLSKey|TestCHACHA20Key|TestCamelliaKey|TestECKey|TestEDKey|TestIMPORTKey|TestRSAKey|TestTDEAKey|TestDSAKey|TestOperationsDecrypt|TestOperationsVerify|TestOperationsUnWrap|TestRequests|TestRotateKeys|TestCreateKeyUsingTypeName)$ secretengine
+make test
 ```
+This includes `TestNoPolicyKeys` and `TestRSAKeyPolicyVariants`. Backend unit tests can be run separately with `go test ./... ./backend/...` from the repository root.
+
 Or run each test separately:
 | Test   |      Description      |
 |:----------|:-------------|
@@ -1005,6 +1054,32 @@ Or run each test separately:
 | TestMLKEMEncapsulateAndDecapsulate | Tests ML-KEM-512, ML-KEM-768, and ML-KEM-1024 key creation, encapsulation, and decapsulation |
 | TestMLKEMCreationRejectsNonKEMAlgorithm | Tests rejection of non-ML-KEM algorithms on the dedicated ML-KEM endpoint |
 | TestKEMOperationsRejectNonKEMKey | Tests rejection of encapsulation and decapsulation with a non-ML-KEM key |
+
+### GitLab CI/CD
+
+The `external` branch and all `feature/*` branches run the same test stages as `internal`:
+
+1. `test`: backend unit tests and all groups in `tests/` through `make test`.
+2. `integration_test_vault`: external API tests against the Docker Vault instance.
+3. `integration_test_bao`: external API tests against the Docker OpenBao instance.
+
+Only `external` runs the release build and GitHub publication stages after the tests pass. Feature branch pipelines run the test stages only. HSM test jobs share a resource group to prevent concurrent test jobs from different pipelines from using the same fixtures.
+
+All three test jobs explicitly run Go commands through `deploy/run-go-in-docker.sh`, using `golang:1.27.3-bookworm` by default. Override `GO_TEST_IMAGE` in GitLab CI/CD variables to select another compatible image. This works with the existing shell executor: the runner needs Bash, make and Docker; its locally installed Go is not used by the test jobs. The container uses `GOTOOLCHAIN=local`, the runner's UID/GID, the original checkout path, host networking, and a cached GOPATH in `.go-test-cache/`. Reports and plugin binaries are written back to the checkout with the runner's ownership. `TSB_*` variables are forwarded by name, and certificate/key files outside the checkout are mounted read-only at their original absolute paths.
+
+The `.go-test-cache/` directory is a host bind mount and is also saved by GitLab's cache mechanism; removing the container with `--rm` deliberately preserves it. The wrapper appends `-modcacherw` to `GOFLAGS` so downloaded module directories remain writable. It uses the runner's UID/GID and repairs permissions only within this new cache. `GIT_CLEAN_FLAGS` excludes the legacy `.cache/go/` directory from checkout cleanup, so pipelines can proceed even when old files cannot be changed by the runner. The v3 cache key prevents restoration of the old cache archives. No administrator access, sudo, or ownership changes are required for this migration; the old cache remains unused on the runner until its owner chooses to remove it.
+
+For Vault/OpenBao, Docker Compose runs on the runner host, while plugin compilation and the Go test suite run in the Go container. Host networking lets the test client connect to the published Vault/OpenBao port at `127.0.0.1:8251` on Linux runners. To use the same setup manually on a Linux Docker host:
+
+```shell
+bash deploy/run-go-in-docker.sh make test
+make integration-tests TEST=vault GO_TEST_RUNNER="bash deploy/run-go-in-docker.sh"
+make integration-tests TEST=bao GO_TEST_RUNNER="bash deploy/run-go-in-docker.sh"
+```
+
+Vault and OpenBao integration tests clean their reserved fixtures before each top-level key test group, after the plugin has been enabled and configured. Cleanup covers both Vault/OpenBao metadata and the exact HSM fixture labels, including rotated versions and orphaned HSM keys whose metadata is already gone. Setup verifies that these keys are absent before creating them. Automatic cleanup runs again through `t.Cleanup` after the entire group and its subtests finish, including when a test fails. Keys remain available between subtests; explicit deletion subtests still exercise the plugin's delete endpoint. Cleanup errors fail the test instead of being ignored, and the cleanup timeout is five minutes. Other HSM labels are outside the cleanup manifest.
+
+Configure `TSB_URL` and the required `TSB_*` credentials in GitLab CI/CD variables, using masked/protected variables as appropriate. Test credentials and runners must also be available to `feature/*` branches; protected variables are not available to unprotected branch pipelines. The runner must have the `Go` and `Docker` tags and access to the test TSB/HSM. CI rejects a missing `TSB_URL` instead of silently skipping the HSM tests. Local `.env` files are not included in the repository or uploaded as artifacts. The test jobs publish JUnit XML reports; the internal test job also uploads `test_report.log`. A failed test stage blocks the build and GitHub publication stages.
 
 ## Integrations
 ### MariaDB

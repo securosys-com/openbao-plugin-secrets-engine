@@ -46,6 +46,7 @@ type KeyAttributes struct {
 	Attributes         map[string]bool
 	KeySize            float64
 	Policy             Policy
+	PolicyAbsent       bool `json:"-"`
 	PublicKey          string
 	Algorithm          string
 	AlgorithmOid       string
@@ -194,6 +195,7 @@ type KeyVersion struct {
 	KeyLabel           string `json:"keyLabel"`
 	Version            string `json:"version"`
 	Policy             Policy `json:"policy"`
+	PolicyAbsent       bool   `json:"-"`
 	PublicKey          string `json:"publicKey"`
 	PrivateKey         string `json:"privateKey"`
 	SecretKey          string `json:"secretKey"`
@@ -223,6 +225,9 @@ func (r *KeyVersion) ToResponseData(key KeyEntry) map[string]interface{} {
 		"curveOid":           key.CurveOid,
 		"created":            r.Created,
 		"updated":            r.Updated,
+	}
+	if r.PolicyAbsent {
+		respData["policy"] = nil
 	}
 	if key.KeySize == 0 {
 		delete(respData, "keySize")
@@ -341,6 +346,10 @@ func (r *KeyEntry) ToResponseData() map[string]interface{} {
 		"created":            r.Created,
 		"updated":            r.Updated,
 	}
+
+	if r.Versions[r.CurrentVersion].PolicyAbsent {
+		respData["policy"] = nil
+	}
 	if r.KeySize == 0 {
 		delete(respData, "keySize")
 	}
@@ -376,6 +385,7 @@ func (r *KeyEntry) ToResponseData() map[string]interface{} {
 func (r *KeyEntry) UpdateKeyFromHSMWithRequest(key KeyAttributes, request RequestEntry) {
 	if entry, ok := request.Key.Versions[request.KeyVersion]; ok {
 		entry.Policy = key.Policy
+		entry.PolicyAbsent = key.PolicyAbsent
 		entry.Updated = request.Created
 
 	}
@@ -386,6 +396,7 @@ func (r *KeyEntry) UpdateKeyFromHSMWithRequest(key KeyAttributes, request Reques
 func (r *KeyEntry) UpdateKeyFromHSM(key KeyAttributes) {
 	if entry, ok := r.Versions[r.CurrentVersion]; ok {
 		entry.Policy = key.Policy
+		entry.PolicyAbsent = key.PolicyAbsent
 	}
 }
 func (r *KeyEntry) GetActiveVersionKeyLabel() string {

@@ -31,8 +31,6 @@ import (
 )
 
 func TestConfigPlugin(t *testing.T) {
-	cleanupIntegrationKeysForTest(t)
-
 	t.Run("B.1 Test Config Plugin", func(t *testing.T) {
 		ctx := context.Background()
 

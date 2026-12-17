@@ -170,38 +170,15 @@ func (b *SecurosysBackend) pathKeysBLSWrite(ctx context.Context, req *logical.Re
 	} else if !ok {
 		return nil, fmt.Errorf("missing attributes in key")
 	}
-	var hasPolicy bool = false
-	var policy helpers.Policy
-	if simplePolicy, ok := d.GetOk("simplePolicy"); ok {
-		if keyEntry.Attributes["extractable"] {
-			return nil, fmt.Errorf("Error on generating key: attribute 'extractable' is set to true. You cannot use policy with this attribute")
-		}
-		policyObj, err := helpers.PreparePolicy(simplePolicy.(string), true)
-		if err != nil {
-			return nil, fmt.Errorf("Error on generating key policy from '%s' attribute: %s", "simplePolicy", err.Error())
-		}
-		policy = *policyObj
-		hasPolicy = true
+	policy, err := keyCreationPolicy(d, keyEntry.Attributes["extractable"])
+	if err != nil {
+		return nil, err
 	}
-	if policy, ok := d.GetOk("policy"); ok {
-		if keyEntry.Attributes["extractable"] {
-			return nil, fmt.Errorf("Error on generating key: attribute 'extractable' is set to true. You cannot use policy with this attribute")
-		}
-		policyObj, err := helpers.PreparePolicy(policy.(string), false)
-		if err != nil {
-			return nil, fmt.Errorf("Error on generating key policy from '%s' attribute: %s", "simplePolicy", err.Error())
-		}
-		policy = *policyObj
-		hasPolicy = true
-	}
-	if hasPolicy == false {
-		policyObj, _ := helpers.PreparePolicy("{}", true)
-		policy = *policyObj
-	}
+
 	keyEntry.KeySize = 0
 	keyEntry.Algorithm = "BLS"
 	client, err := b.GetClient(ctx, req.Storage)
-	_, errCrt := client.CreateOrUpdateKey(keyEntry.BaseLabel+"_v1", passwordString, keyEntry.Attributes, keyEntry.Algorithm, keyEntry.KeySize, &policy, "", false)
+	_, errCrt := client.CreateOrUpdateKey(keyEntry.BaseLabel+"_v1", passwordString, keyEntry.Attributes, keyEntry.Algorithm, keyEntry.KeySize, policy, "", false)
 	if errCrt != nil {
 		return nil, errCrt
 	}
@@ -216,6 +193,7 @@ func (b *SecurosysBackend) pathKeysBLSWrite(ctx context.Context, req *logical.Re
 	keyVersion := &helpers.KeyVersion{}
 	keyVersion.PublicKey = key.PublicKey
 	keyVersion.Policy = key.Policy
+	keyVersion.PolicyAbsent = key.PolicyAbsent
 	keyVersion.Xml = key.Xml
 	keyVersion.XmlSignature = key.XmlSignature
 	keyVersion.AttestationKeyName = key.AttestationKeyName

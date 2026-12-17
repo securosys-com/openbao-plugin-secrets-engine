@@ -1,0 +1,21 @@
+version: "3.0"
+name: openbao-bao-test-containers
+services:
+  openbao-bao-test:
+    image: openbao/openbao:latest
+    container_name: "openbao-bao-test"
+    environment:
+      BAO_DEV_ROOT_TOKEN_ID: root
+      BAO_ADDR: 'https://0.0.0.0:8251'
+      BAO_LOCAL_CONFIG: '{"listener": [{"tcp":{"address": "0.0.0.0:8251","tls_disable":"1"}}], "default_lease_ttl": "168h", "max_lease_ttl": "720h"}, "ui": true}'
+    volumes:
+      - ./plugins/:/bao/plugins
+      - ../../testHelpers/:/testHelpers
+    cap_add:
+      - IPC_LOCK
+    healthcheck:
+      retries: 5
+    ports:
+      - "8251:8251"
+    privileged: true
+    command: server -dev -dev-root-token-id=root -dev-plugin-dir=/bao/plugins

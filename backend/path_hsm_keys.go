@@ -704,6 +704,7 @@ func (b *SecurosysBackend) pathKeysRegisterWrite(ctx context.Context, req *logic
 	}
 
 	keyVersion.Policy = key.Policy
+	keyVersion.PolicyAbsent = key.PolicyAbsent
 	keyVersion.PublicKey = key.PublicKey
 	keyVersion.KeyLabel = key.Label
 	keyVersion.Xml = key.Xml
@@ -782,7 +783,7 @@ func (b *SecurosysBackend) pathKeysRotateWrite(ctx context.Context, req *logical
 	}
 	var key string
 	if helpers.Contains(helpers.ASYMMETRIC_KEY_TYPES, keyEntry.Algorithm) {
-		key, err = client.CreateOrUpdateKey(rotatedKeyLabel, passwordString, keyEntry.Attributes, keyEntry.Algorithm, keyEntry.KeySize, &currentKeyVersion.Policy, keyEntry.CurveOid, false)
+		key, err = client.CreateOrUpdateKey(rotatedKeyLabel, passwordString, keyEntry.Attributes, keyEntry.Algorithm, keyEntry.KeySize, keyRotationPolicy(currentKeyVersion), keyEntry.CurveOid, false)
 	} else {
 		key, err = client.CreateOrUpdateKey(rotatedKeyLabel, passwordString, keyEntry.Attributes, keyEntry.Algorithm, keyEntry.KeySize, nil, keyEntry.CurveOid, false)
 	}
@@ -803,6 +804,7 @@ func (b *SecurosysBackend) pathKeysRotateWrite(ctx context.Context, req *logical
 	keyVersion.Version = newVersion
 	keyVersion.PublicKey = keyInfo.PublicKey
 	keyVersion.Policy = keyInfo.Policy
+	keyVersion.PolicyAbsent = keyInfo.PolicyAbsent
 	keyVersion.Xml = keyInfo.Xml
 	keyVersion.XmlSignature = keyInfo.XmlSignature
 	keyVersion.AttestationKeyName = keyInfo.AttestationKeyName
@@ -853,7 +855,7 @@ func (b *SecurosysBackend) pathKeysBlockWrite(ctx context.Context, req *logical.
 		return logical.ErrorResponse("Key with name %s not exists", name), nil
 	}
 
-	if len(keyEntry.GetActiveVersion().Policy.RuleBlock.Tokens) > 0 {
+	if keyEntry.GetActiveVersion().Policy.RuleBlock != nil && len(keyEntry.GetActiveVersion().Policy.RuleBlock.Tokens) > 0 {
 		for _, token := range keyEntry.GetActiveVersion().Policy.RuleBlock.Tokens {
 			if len(token.Groups) > 0 {
 				return b.pathKeysAsyncBlockWrite(ctx, req, d)
@@ -1011,7 +1013,7 @@ func (b *SecurosysBackend) pathKeysUnBlockWrite(ctx context.Context, req *logica
 	if keyEntry == nil {
 		return logical.ErrorResponse("Key with name %s not exists", name), nil
 	}
-	if len(keyEntry.GetActiveVersion().Policy.RuleUnBlock.Tokens) > 0 {
+	if keyEntry.GetActiveVersion().Policy.RuleUnBlock != nil && len(keyEntry.GetActiveVersion().Policy.RuleUnBlock.Tokens) > 0 {
 		for _, token := range keyEntry.GetActiveVersion().Policy.RuleUnBlock.Tokens {
 			if len(token.Groups) > 0 {
 				return b.pathKeysAsyncUnBlockWrite(ctx, req, d)
@@ -1167,7 +1169,10 @@ func (b *SecurosysBackend) pathKeysModifyWrite(ctx context.Context, req *logical
 	if keyEntry == nil {
 		return logical.ErrorResponse("Key with name %s not exists", name), nil
 	}
-	if len(keyEntry.GetActiveVersion().Policy.RuleModify.Tokens) > 0 {
+	if keyEntry.GetActiveVersion().PolicyAbsent {
+		return nil, fmt.Errorf("cannot modify policy: key was created without a policy (null)")
+	}
+	if keyEntry.GetActiveVersion().Policy.RuleModify != nil && len(keyEntry.GetActiveVersion().Policy.RuleModify.Tokens) > 0 {
 		for _, token := range keyEntry.GetActiveVersion().Policy.RuleModify.Tokens {
 			if len(token.Groups) > 0 {
 				return b.pathKeysAsyncModifyWrite(ctx, req, d)
@@ -1181,30 +1186,15 @@ func (b *SecurosysBackend) pathKeysModifyWrite(ctx context.Context, req *logical
 		passwordString = password.(string)
 	}
 
-	var hasPolicy bool = false
-	var policy helpers.Policy
-	if simplePolicy, ok := d.GetOk("simplePolicy"); ok {
-		policyObj, err := helpers.PrepareFullPolicy(simplePolicy.(string), true, false)
-		if err != nil {
-			return nil, fmt.Errorf("Error on generating key policy from '%s' attribute: %s", "simplePolicy", err.Error())
-		}
-		policy = *policyObj
-		hasPolicy = true
-	}
-	if policy, ok := d.GetOk("policy"); ok {
-		policyObj, err := helpers.PrepareFullPolicy(policy.(string), false, false)
-		if err != nil {
-			return nil, fmt.Errorf("Error on generating key policy from '%s' attribute: %s", "simplePolicy", err.Error())
-		}
-		policy = *policyObj
-		hasPolicy = true
-	}
-	if hasPolicy == false {
-		policyObj, _ := helpers.PrepareFullPolicy("{}", true, false)
-		policy = *policyObj
+	policy, err := keyModificationPolicy(d, keyEntry.GetActiveVersion())
+	if err != nil {
+		return nil, err
 	}
 
 	client, err := b.GetClient(ctx, req.Storage)
+	if err != nil {
+		return nil, err
+	}
 	_, errModify := client.Modify(keyEntry.GetActiveVersion().KeyLabel, passwordString, policy)
 	if errModify != nil {
 		errKeyNotExists := b.CheckIfKeyExists(ctx, req.Storage, name.(string), errModify)
@@ -1227,6 +1217,7 @@ func (b *SecurosysBackend) pathKeysModifyWrite(ctx context.Context, req *logical
 	if entry, ok := keyEntry.Versions[keyEntry.CurrentVersion]; ok {
 		entry.PublicKey = key.PublicKey
 		entry.Policy = key.Policy
+		entry.PolicyAbsent = key.PolicyAbsent
 		entry.Xml = key.Xml
 		entry.XmlSignature = key.XmlSignature
 		entry.AttestationKeyName = key.AttestationKeyName
@@ -1286,28 +1277,11 @@ func (b *SecurosysBackend) pathKeysAsyncModifyWrite(ctx context.Context, req *lo
 		passwordString = password.(string)
 	}
 
-	var hasPolicy bool = false
-	var policy helpers.Policy
-	if simplePolicy, ok := d.GetOk("simplePolicy"); ok {
-		policyObj, err := helpers.PrepareFullPolicy(simplePolicy.(string), true, false)
-		if err != nil {
-			return nil, fmt.Errorf("Error on generating key policy from '%s' attribute: %s", "simplePolicy", err.Error())
-		}
-		policy = *policyObj
-		hasPolicy = true
+	policy, err := keyModificationPolicy(d, keyEntry.GetActiveVersion())
+	if err != nil {
+		return nil, err
 	}
-	if policy, ok := d.GetOk("policy"); ok {
-		policyObj, err := helpers.PrepareFullPolicy(policy.(string), false, false)
-		if err != nil {
-			return nil, fmt.Errorf("Error on generating key policy from '%s' attribute: %s", "simplePolicy", err.Error())
-		}
-		policy = *policyObj
-		hasPolicy = true
-	}
-	if hasPolicy == false {
-		policyObj, _ := helpers.PrepareFullPolicy("{}", true, false)
-		policy = *policyObj
-	}
+
 	additionalMetaData, ok := d.GetOk("additionalMetaData")
 	additionalMetaDataObj := map[string]string{}
 	if ok {
@@ -1318,6 +1292,9 @@ func (b *SecurosysBackend) pathKeysAsyncModifyWrite(ctx context.Context, req *lo
 		}
 	}
 	client, err := b.GetClient(ctx, req.Storage)
+	if err != nil {
+		return nil, err
+	}
 	requestId, _, errEnc := client.AsyncModify(keyEntry.GetActiveVersion().KeyLabel, passwordString, policy, additionalMetaDataObj)
 	if errEnc != nil {
 		errKeyNotExists := b.CheckIfKeyExists(ctx, req.Storage, name.(string), errEnc)

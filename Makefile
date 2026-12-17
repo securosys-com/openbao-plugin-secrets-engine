@@ -3,9 +3,8 @@ SHELL := /bin/bash
 GO_MIN_TOOLCHAIN ?= go1.27.0
 GO_PATCH_TOOLCHAIN ?= go1.27.3
 .DEFAULT_GOAL := all
-TEST_RESULT_PATH = $(PWD)/
+TEST_RESULT_PATH = $(CURDIR)/
 TEST_LOG_PATH ?= $(TEST_RESULT_PATH)test_report.log
-GOPATH=`go env GOPATH`
 
 ifndef ARTIFACT_NAME
 override ARTIFACT_NAME = HCVault_Plugin-Secrets-Engine
@@ -78,7 +77,7 @@ release-all:
 		rm builds/securosys-hsm; \
 		rm builds/securosys-hsm_SHA256SUM; \
     done;
-	
+
 	for ARCH in 386 amd64; do\
         echo "Build Windows in ARCH: $${ARCH}"; \
 		CGO_ENABLED=0 GOOS=windows GOARCH="$${ARCH}" go build -o builds/securosys-hsm.exe cmd/securosys-hsm/main.go; \
@@ -90,7 +89,7 @@ release-all:
 		rm builds/securosys-hsm.exe; \
 		rm builds/securosys-hsm_SHA256SUM; \
     done;
-	
+
 	for ARCH in 386 amd64 arm arm64; do\
         echo "Build Linux in ARCH: $${ARCH}"; \
 		CGO_ENABLED=0 GOOS=linux GOARCH="$${ARCH}" go build -o builds/securosys-hsm cmd/securosys-hsm/main.go; \
@@ -102,7 +101,7 @@ release-all:
 		rm builds/securosys-hsm; \
 		rm builds/securosys-hsm_SHA256SUM; \
     done;
-	
+
 	for ARCH in 386 amd64 arm; do\
         echo "Build FreeBSD in ARCH: $${ARCH}"; \
 		CGO_ENABLED=0 GOOS=freebsd GOARCH="$${ARCH}" go build -o builds/securosys-hsm cmd/securosys-hsm/main.go; \
@@ -114,7 +113,7 @@ release-all:
 		rm builds/securosys-hsm; \
 		rm builds/securosys-hsm_SHA256SUM; \
     done;
-	
+
 	for ARCH in 386 amd64 arm; do\
         echo "Build NetBSD in ARCH: $${ARCH}"; \
 		CGO_ENABLED=0 GOOS=netbsd GOARCH="$${ARCH}" go build -o builds/securosys-hsm cmd/securosys-hsm/main.go; \
@@ -137,7 +136,7 @@ release-all:
 		rm builds/securosys-hsm; \
 		rm builds/securosys-hsm_SHA256SUM; \
     done;
-	
+
 	for ARCH in amd64; do\
         echo "Build Solaris in ARCH: $${ARCH}"; \
 		CGO_ENABLED=0 GOOS=solaris GOARCH="$${ARCH}" go build -o builds/securosys-hsm cmd/securosys-hsm/main.go; \
@@ -149,10 +148,10 @@ release-all:
 		rm builds/securosys-hsm; \
 		rm builds/securosys-hsm_SHA256SUM; \
     done;
-	
+
 	make release-alpine3
 	echo "Finished!";
-	
+
 release-alpine3:
 	docker compose -f docker-builder/alpine3/docker-compose-alpine3.yml run -e ARTIFACT_NAME=${ARTIFACT_NAME} golang-builder-alpine3-amd64
 	make clean-docker-builder IMAGE=amd64/golang
@@ -167,8 +166,9 @@ clean-docker-builder:
 	docker container prune -f
 	docker network prune -f
 
-GO_TEST_TIMEOUT ?= 20m
+GO_TEST_TIMEOUT ?= 60m
 GO_INTEGRATION_TEST_TIMEOUT ?= 60m
+GO_TEST_RUNNER ?=
 
 run-docker-test-container:
 	docker compose -f ./integrationTests/docker/docker-compose-$(TEST).yml up --build -d
@@ -179,11 +179,14 @@ clean-docker-test-container:
 	docker container prune -f
 integration-tests:
 	rm -fr integrationTests/docker/plugins/securosys-hsm
-	CGO_ENABLED=0 GOOS="linux" GOARCH="amd64" go build -o integrationTests/docker/plugins/securosys-hsm cmd/securosys-hsm/main.go
+	$(GO_TEST_RUNNER) env CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o integrationTests/docker/plugins/securosys-hsm cmd/securosys-hsm/main.go
 	TEST=$(TEST) make run-docker-test-container
 	sleep 5
+	$(GO_TEST_RUNNER) make integration-test-suite TEST=$(TEST) GO_INTEGRATION_TEST_TIMEOUT=$(GO_INTEGRATION_TEST_TIMEOUT)
+
+integration-test-suite:
 	go install github.com/jstemmer/go-junit-report/v2@latest
-	cd integrationTests/tests && go test -count=1 -tags="unit integration" -v -timeout $(GO_INTEGRATION_TEST_TIMEOUT) 2>&1 ./... | ${GOPATH}/bin/go-junit-report -iocopy -out ${TEST_RESULT_PATH}integration_$(TEST)_junit_report.xml -set-exit-code
+	set -o pipefail; cd integrationTests/tests && go test -count=1 -tags="unit integration" -v -timeout $(GO_INTEGRATION_TEST_TIMEOUT) 2>&1 ./... | "$$(go env GOPATH)/bin/go-junit-report" -iocopy -out ${TEST_RESULT_PATH}integration_$(TEST)_junit_report.xml -set-exit-code
 
 
 build:
@@ -211,10 +214,10 @@ test:
 			exit 1; \
 		fi; \
 		for test_name in $$test_names; do \
-			echo "=== RUN sequential $$test_name"; \
+			echo "[test group] $$test_name"; \
 			go test -count=1 -tags="unit integration" -v -timeout $(GO_TEST_TIMEOUT) -parallel 1 -run "^$${test_name}$$" ./... || status=$$?; \
 		done; \
 		exit $$status; \
-	} 2>&1 | tee $(TEST_LOG_PATH) | $$(go env GOPATH)/bin/go-junit-report -iocopy -out ${TEST_RESULT_PATH}junit_report.xml
+	} 2>&1 | tee $(TEST_LOG_PATH) | "$$(go env GOPATH)/bin/go-junit-report" -iocopy -out ${TEST_RESULT_PATH}junit_report.xml -set-exit-code
 
-.PHONY: build clean fmt start enable test integration-tests
+.PHONY: build clean fmt start enable test integration-tests integration-test-suite

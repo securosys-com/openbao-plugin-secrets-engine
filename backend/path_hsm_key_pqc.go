@@ -231,33 +231,9 @@ func (b *SecurosysBackend) pathKeysPQCWrite(ctx context.Context, req *logical.Re
 		return nil, fmt.Errorf("missing attributes in key")
 	}
 
-	var hasPolicy bool = false
-	var policy helpers.Policy
-	if simplePolicy, ok := d.GetOk("simplePolicy"); ok {
-		if keyEntry.Attributes["extractable"] {
-			return nil, fmt.Errorf("Error on generating key: attribute 'extractable' is set to true. You cannot use policy with this attribute")
-		}
-		policyObj, err := helpers.PreparePolicy(simplePolicy.(string), true)
-		if err != nil {
-			return nil, fmt.Errorf("Error on generating key policy from '%s' attribute: %s", "simplePolicy", err.Error())
-		}
-		policy = *policyObj
-		hasPolicy = true
-	}
-	if policyString, ok := d.GetOk("policy"); ok {
-		if keyEntry.Attributes["extractable"] {
-			return nil, fmt.Errorf("Error on generating key: attribute 'extractable' is set to true. You cannot use policy with this attribute")
-		}
-		policyObj, err := helpers.PreparePolicy(policyString.(string), false)
-		if err != nil {
-			return nil, fmt.Errorf("Error on generating key policy from '%s' attribute: %s", "policy", err.Error())
-		}
-		policy = *policyObj
-		hasPolicy = true
-	}
-	if hasPolicy == false {
-		policyObj, _ := helpers.PreparePolicy("{}", true)
-		policy = *policyObj
+	policy, err := keyCreationPolicy(d, keyEntry.Attributes["extractable"])
+	if err != nil {
+		return nil, err
 	}
 
 	keyEntry.KeySize = 0
@@ -266,7 +242,7 @@ func (b *SecurosysBackend) pathKeysPQCWrite(ctx context.Context, req *logical.Re
 	if err != nil {
 		return nil, err
 	}
-	_, err = client.CreateOrUpdateKey(keyEntry.BaseLabel+"_v1", passwordString, keyEntry.Attributes, keyEntry.Algorithm, keyEntry.KeySize, &policy, "", false)
+	_, err = client.CreateOrUpdateKey(keyEntry.BaseLabel+"_v1", passwordString, keyEntry.Attributes, keyEntry.Algorithm, keyEntry.KeySize, policy, "", false)
 	if err != nil {
 		return nil, err
 	}
@@ -282,6 +258,7 @@ func (b *SecurosysBackend) pathKeysPQCWrite(ctx context.Context, req *logical.Re
 	keyVersion := &helpers.KeyVersion{}
 	keyVersion.PublicKey = key.PublicKey
 	keyVersion.Policy = key.Policy
+	keyVersion.PolicyAbsent = key.PolicyAbsent
 	keyVersion.Xml = key.Xml
 	keyVersion.XmlSignature = key.XmlSignature
 	keyVersion.AttestationKeyName = key.AttestationKeyName

@@ -1,3 +1,5 @@
 builds
 vault
 .env
+.cache/
+.go-test-cache/

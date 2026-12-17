@@ -246,7 +246,9 @@ func toTSBPolicyPtr(policy *helpers.Policy) *tsbhelpers.Policy {
 }
 
 func fromTSBKeyAttributes(key tsbhelpers.KeyAttributes) helpers.KeyAttributes {
-	return convert[tsbhelpers.KeyAttributes, helpers.KeyAttributes](key)
+	result := convert[tsbhelpers.KeyAttributes, helpers.KeyAttributes](key)
+	result.PolicyAbsent = key.Policy == nil
+	return result
 }
 
 func convert[S any, D any](src S) D {
